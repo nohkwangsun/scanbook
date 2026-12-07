@@ -63,10 +63,11 @@ fun LibraryScreen(
                                 if (b.pdfFile.exists()) " · PDF 있음" else "",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { onCapture(b.name) }) { Text("촬영") }
-                            OutlinedButton(onClick = { onOpen(b.name) }) { Text("열기 (보기·보정·PDF)") }
-                            TextButton(onClick = { deleting = b }) { Text("삭제") }
+                            Spacer(Modifier.weight(1f))
+                            // 카드와 떨어뜨려 놓아 실수로 누르지 않게 한다
+                            DeleteButton(onClick = { deleting = b })
                         }
                     }
                 }
@@ -101,7 +102,7 @@ fun LibraryScreen(
             title = { Text("'${b.name}' 삭제") },
             text = { Text("원본, 보정본, PDF 가 모두 삭제됩니다.") },
             confirmButton = {
-                TextButton(onClick = { b.delete(); books = repo.list(); deleting = null }) { Text("삭제") }
+                DeleteButton(onClick = { b.delete(); books = repo.list(); deleting = null })
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("취소") } },
         )

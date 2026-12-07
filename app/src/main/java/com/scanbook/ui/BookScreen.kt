@@ -84,6 +84,7 @@ fun BookScreen(book: Book, onCapture: () -> Unit, onBack: () -> Unit) {
     fun runFix(targets: List<Page>, opts: PageProcessor.Options, cool: Boolean) {
         busyLabel = "보정 중"; done = 0; total = targets.size; message = ""
         view.keepScreenOn = true
+        val version = book.newVersion() // 보정 실행 1회 = 새 버전 폴더 (원본과 이전 버전은 그대로)
         job = scope.launch {
             var notFound = 0
             var failed = 0
@@ -92,18 +93,22 @@ fun BookScreen(book: Book, onCapture: () -> Unit, onBack: () -> Unit) {
                     for (p in targets) {
                         ensureActive()
                         try {
-                            if (PageProcessor.process(p.raw, book.fixedFileFor(p), opts) == PageProcessor.Result.PAGE_NOT_FOUND) notFound++
+                            val r = PageProcessor.process(p.raw, book.versionFile(version, p), opts)
+                            if (r == PageProcessor.Result.PAGE_NOT_FOUND) notFound++
+                            book.useVersion(p, version) // 새 버전을 사용 버전으로
                         } catch (e: Exception) {
                             failed++
                         }
                         done++
+                        withContext(Dispatchers.Main) { refresh() } // 진행 중에도 썸네일이 바로 바뀐다
                         if (cool) delay(300) // 페이지 사이 짧은 휴식 → 발열 억제
                     }
                 }
             } finally {
                 view.keepScreenOn = false
+                book.pruneEmptyVersions()
                 refresh()
-                message = "보정 완료 $done/$total" +
+                message = "보정 v$version 완료 $done/$total" +
                     (if (notFound > 0) " · 페이지 윤곽 못 찾음 $notFound (전체 이미지로 저장)" else "") +
                     (if (failed > 0) " · 실패 $failed" else "")
             }
@@ -150,7 +155,7 @@ fun BookScreen(book: Book, onCapture: () -> Unit, onBack: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { showFixOptions = true }, enabled = !busy && pages.isNotEmpty()) { Text("보정") }
             Button(onClick = { runExport(targets()) }, enabled = !busy && pages.isNotEmpty()) { Text("PDF 내보내기") }
-            TextButton(onClick = { confirmDelete = true }, enabled = !busy && selected.isNotEmpty()) { Text("삭제") }
+            DeleteButton(onClick = { confirmDelete = true }, enabled = !busy && selected.isNotEmpty(), label = "선택 삭제")
         }
 
         if (busy) {
@@ -163,7 +168,7 @@ fun BookScreen(book: Book, onCapture: () -> Unit, onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("📄 ${pdf.name} (${pdf.length() / 1024 / 1024}MB)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { openPdf(ctx, pdf) }, enabled = !busy) { Text("열기") }
-                TextButton(onClick = { pdf.delete(); refresh() }, enabled = !busy) { Text("삭제") }
+                DeleteButton(onClick = { pdf.delete(); refresh() }, enabled = !busy)
             }
         }
 
@@ -188,7 +193,7 @@ fun BookScreen(book: Book, onCapture: () -> Unit, onBack: () -> Unit) {
                 ) {
                     Thumb(p.best, Modifier.fillMaxSize())
                     Text(
-                        "${p.raw.nameWithoutExtension}${if (p.isFixed) " ✓" else ""}",
+                        "${p.raw.nameWithoutExtension}${if (p.isFixed) " · ${p.label}" else ""}",
                         color = Color.White,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(horizontal = 4.dp),
@@ -207,6 +212,7 @@ fun BookScreen(book: Book, onCapture: () -> Unit, onBack: () -> Unit) {
             start = start.coerceIn(0, pages.lastIndex.coerceAtLeast(0)),
             selected = selected,
             onToggle = { toggle(selected, it) },
+            onUse = { p, v -> book.useVersion(p, v); refresh() },
             onDelete = { book.deletePage(it); refresh(); if (pages.isEmpty()) viewerAt = null },
             onClose = { viewerAt = null },
         )
@@ -221,12 +227,12 @@ fun BookScreen(book: Book, onCapture: () -> Unit, onBack: () -> Unit) {
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("선택한 ${selected.size}장 삭제") },
-        text = { Text("원본과 보정본이 모두 삭제됩니다.") },
+        text = { Text("원본과 모든 보정 버전이 삭제됩니다.") },
         confirmButton = {
-            TextButton(onClick = {
+            DeleteButton(onClick = {
                 pages.filter { it.name in selected }.forEach { book.deletePage(it) }
                 selected.clear(); refresh(); confirmDelete = false
-            }) { Text("삭제") }
+            })
         },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } },
     )
@@ -252,7 +258,7 @@ private fun FixOptionsDialog(count: Int, onDismiss: () -> Unit, onRun: (PageProc
                 OptRow("흑백 처리 (글자 선명 + 용량 감소)", bw) { bw = it }
                 OptRow("곡면 왜곡 보정 — 준비 중", false, enabled = false) {}
                 OptRow("발열 억제 (페이지 사이 휴식)", cool) { cool = it }
-                Text("원본은 그대로 두고 보정본을 따로 저장합니다.", style = MaterialTheme.typography.bodySmall)
+                Text("원본은 그대로 두고, 실행할 때마다 새 버전(v1, v2 …)으로 저장합니다.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {

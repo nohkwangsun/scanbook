@@ -1,6 +1,7 @@
 package com.scanbook.process
 
 import com.scanbook.core.JpegInfoReader
+import com.scanbook.core.PageDetector
 import org.opencv.android.OpenCVLoader
 import org.opencv.core.Core
 import org.opencv.core.Mat
@@ -79,8 +80,40 @@ object PageProcessor {
 
     // ---- 페이지 검출 -------------------------------------------------------------------------
 
-    /** 순서: 좌상, 우상, 우하, 좌하 (원본 이미지 좌표). 못 찾으면 null. */
+    /**
+     * 순서: 좌상, 우상, 우하, 좌하 (원본 이미지 좌표). 못 찾으면 null.
+     * 1순위: 밝기 분할 기반 검출(core.PageDetector) — 글자가 많은 페이지에도 강함. 2순위: 윤곽선 기반.
+     */
     private fun findPageQuad(img: Mat): Array<Point>? {
+        val byBrightness = runCatching { findByBrightness(img) }.getOrNull()
+        return byBrightness ?: findByEdges(img)
+    }
+
+    private fun findByBrightness(img: Mat): Array<Point>? {
+        val small = Mat()
+        val gray = Mat()
+        try {
+            val scale = min(1.0, 400.0 / max(img.cols(), img.rows()))
+            Imgproc.resize(img, small, Size(), scale, scale, Imgproc.INTER_AREA)
+            Imgproc.cvtColor(small, gray, Imgproc.COLOR_BGR2GRAY)
+            val w = gray.cols()
+            val h = gray.rows()
+            val bytes = ByteArray(w * h)
+            gray.get(0, 0, bytes)
+            val q = PageDetector.detect(bytes, w, h) ?: return null
+            // 가장자리의 어두운 띠가 남지 않도록 중심 쪽으로 0.7% 안쪽으로 줄인다
+            val cx = q.x.average()
+            val cy = q.y.average()
+            val k = 0.993
+            return Array(4) { i ->
+                Point((cx + (q.x[i] - cx) * k) * img.cols(), (cy + (q.y[i] - cy) * k) * img.rows())
+            }
+        } finally {
+            small.release(); gray.release()
+        }
+    }
+
+    private fun findByEdges(img: Mat): Array<Point>? {
         val mats = ArrayList<Mat>()
         fun <T : Mat> T.track(): T = also { mats.add(it) }
         try {

@@ -5,9 +5,13 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -16,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.scanbook.core.JpegInfoReader
 import kotlinx.coroutines.Dispatchers
@@ -55,4 +60,18 @@ fun openPdf(ctx: Context, pdf: File) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { ctx.startActivity(i) }
+}
+
+private val DangerRed = Color(0xFFC62828)
+
+/** 실수 방지: 테두리 + 빨간 글씨의 삭제 버튼. */
+@Composable
+fun DeleteButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: String = "삭제") {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        border = BorderStroke(1.5.dp, if (enabled) DangerRed else Color.LightGray),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
+    ) { Text(label) }
 }

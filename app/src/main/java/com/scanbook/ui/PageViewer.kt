@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,12 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -40,33 +43,44 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** 전체 화면 한 장씩 보기. 좌우로 넘기기, 더블탭 확대, 원본/보정본 전환, 선택/삭제. */
+/** 전체 화면 한 장씩 보기. 좌우로 넘기기, 더블탭 확대, 원본/보정 버전 전환, 선택/삭제. */
 @Composable
 fun PageViewer(
     pages: List<Page>,
     start: Int,
     selected: List<String>,
     onToggle: (String) -> Unit,
+    onUse: (Page, Int) -> Unit,
     onDelete: (Page) -> Unit,
     onClose: () -> Unit,
 ) {
     if (pages.isEmpty()) return
     val pager = rememberPagerState(initialPage = start) { pages.size }
     var zoomed by remember { mutableStateOf(false) }
-    var showRaw by remember { mutableStateOf(false) }
+    // 보고 있는 버전: 페이지 이름별로 기억. null = 이 페이지에서 PDF 에 쓰는 버전
+    val shown = remember { mutableStateMapOf<String, Int>() }
     LaunchedEffect(pager.currentPage) { zoomed = false }
     val page = pages[pager.currentPage.coerceIn(0, pages.lastIndex)]
+    val showing = shown[page.name] ?: (page.used ?: 0)
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Color.Black)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose) { Text("닫기", color = Color.White) }
                 Text(
-                    "${pager.currentPage + 1} / ${pages.size}  ${page.raw.nameWithoutExtension}" +
-                        if (page.isFixed && !showRaw) " (보정본)" else if (page.isFixed) " (원본)" else "",
+                    "${pager.currentPage + 1} / ${pages.size}  ${page.raw.nameWithoutExtension}",
                     color = Color.White, modifier = Modifier.weight(1f),
                 )
-                if (page.isFixed) TextButton(onClick = { showRaw = !showRaw }) { Text(if (showRaw) "보정본 보기" else "원본 보기", color = Color.White) }
+            }
+            // 버전 전환: 원본 | v1 | v2 …  (★ = PDF 에 사용 중)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+                for (v in listOf(0) + page.versions.keys) {
+                    val label = (if (v == 0) "원본" else "v$v") + if ((page.used ?: 0) == v) " ★" else ""
+                    TextButton(
+                        onClick = { shown[page.name] = v },
+                        modifier = Modifier.background(if (v == showing) Color(0xFF37474F) else Color.Transparent),
+                    ) { Text(label, color = Color.White) }
+                }
             }
             HorizontalPager(
                 state = pager,
@@ -76,15 +90,21 @@ fun PageViewer(
                 key = { pages[it].name },
             ) { i ->
                 val p = pages[i]
-                ZoomableImage(if (showRaw) p.raw else p.best, onZoomChange = { zoomed = it })
+                val v = shown[p.name] ?: (p.used ?: 0)
+                ZoomableImage(p.fileOf(v), onZoomChange = { zoomed = it })
             }
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val sel = page.name in selected
                 TextButton(onClick = { onToggle(page.name) }) {
                     Text(if (sel) "☑ 선택됨 (해제)" else "☐ 이 페이지 선택", color = Color.White)
                 }
+                if (showing != (page.used ?: 0)) {
+                    TextButton(onClick = { onUse(page, showing) }) {
+                        Text("이 버전을 PDF에 사용", color = Color(0xFF80CBC4))
+                    }
+                }
                 Box(Modifier.weight(1f))
-                TextButton(onClick = { onDelete(page) }) { Text("이 페이지 삭제", color = Color(0xFFFF8A80)) }
+                DeleteButton(onClick = { onDelete(page) }, label = "페이지 삭제")
             }
         }
     }
