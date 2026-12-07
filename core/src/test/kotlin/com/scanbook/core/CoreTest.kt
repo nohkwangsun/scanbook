@@ -5,7 +5,13 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.util.Random
-import kotlin.random.Random as KRandom
+import org.opencv.core.Core
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.MatOfPoint
+import org.opencv.core.Point
+import org.opencv.core.Scalar
+import org.opencv.imgproc.Imgproc
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -257,56 +263,49 @@ class VersionTest {
     }
 }
 
-class PageDetectorTest {
-    private val w = 320
-    private val h = 240
-
-    /** 어두운 배경 + 밝은 사각형(페이지) + 글자 줄 + 노이즈. quad 는 좌상,우상,우하,좌하 픽셀 좌표. */
-    private fun scene(qx: DoubleArray, qy: DoubleArray, bg: Int = 60, page: Int = 220): ByteArray {
-        val g = ByteArray(w * h)
-        val rnd = KRandom(7)
-        fun inside(x: Double, y: Double): Boolean {
-            var sign = 0
-            for (i in 0 until 4) {
-                val j = (i + 1) % 4
-                val c = (qx[j] - qx[i]) * (y - qy[i]) - (qy[j] - qy[i]) * (x - qx[i])
-                val s = if (c > 0) 1 else -1
-                if (sign == 0) sign = s else if (s != sign) return false
-            }
-            return true
-        }
-        for (y in 0 until h) for (x in 0 until w) {
-            var v = if (inside(x + 0.5, y + 0.5)) page else bg
-            if (v == page && (y % 12) in 4..6 && x % 5 != 0) v = 50 // 글자 줄
-            g[y * w + x] = (v + rnd.nextInt(-6, 7)).coerceIn(0, 255).toByte()
-        }
-        return g
+class PageFinderTest {
+    companion object {
+        init { nu.pattern.OpenCV.loadLocally() }
     }
 
-    private fun assertCorners(q: PageDetector.Quad, qx: DoubleArray, qy: DoubleArray, tol: Double = 0.04) {
+    private fun scene(bg: Scalar, page: Scalar, ink: Scalar, quad: Array<Point>): Mat {
+        val img = Mat(1200, 800, CvType.CV_8UC3, bg)
+        Imgproc.fillConvexPoly(img, MatOfPoint(*quad), page)
+        // 페이지 안의 글자 줄 (사각형 안쪽에만)
+        val cx = quad.map { it.x }.average(); val cy = quad.map { it.y }.average()
+        for (i in -5..5) {
+            val y = cy + i * 40
+            Imgproc.line(img, Point(cx - 120, y), Point(cx + 120, y), ink, 6)
+        }
+        // 약간의 노이즈
+        val noise = Mat(img.size(), img.type())
+        Core.randn(noise, 0.0, 4.0)
+        Core.add(img, noise, img)
+        return img
+    }
+
+    private fun check(q: Array<Point>?, want: Array<Point>, tol: Double = 45.0) {
+        assertNotNull(q, "페이지를 찾지 못함")
         for (i in 0 until 4) {
-            assertTrue(kotlin.math.abs(q.x[i] - qx[i] / w) < tol && kotlin.math.abs(q.y[i] - qy[i] / h) < tol,
-                "corner $i: got (${q.x[i] * w}, ${q.y[i] * h}) want (${qx[i]}, ${qy[i]})")
+            val d = kotlin.math.hypot(q[i].x - want[i].x, q[i].y - want[i].y)
+            assertTrue(d < tol, "corner $i: got (${q[i].x}, ${q[i].y}) want (${want[i].x}, ${want[i].y}) d=$d")
         }
     }
 
-    @Test fun findsTiltedPageWithText() {
-        val qx = doubleArrayOf(40.0, 280.0, 300.0, 25.0)
-        val qy = doubleArrayOf(30.0, 20.0, 215.0, 220.0)
-        val q = assertNotNull(PageDetector.detect(scene(qx, qy), w, h))
-        assertCorners(q, qx, qy)
+    private val tilted = arrayOf(Point(150.0, 140.0), Point(650.0, 100.0), Point(690.0, 1060.0), Point(110.0, 1100.0))
+
+    @Test fun brightPageOnDarkBackground() {
+        val q = PageFinder.find(scene(Scalar(60.0, 60.0, 60.0), Scalar(225.0, 225.0, 225.0), Scalar(40.0, 40.0, 40.0), tilted))
+        check(q, tilted)
     }
 
-    @Test fun findsPageWhenItFillsMostOfFrame() {
-        val qx = doubleArrayOf(8.0, 312.0, 312.0, 8.0)
-        val qy = doubleArrayOf(6.0, 6.0, 234.0, 234.0)
-        val q = assertNotNull(PageDetector.detect(scene(qx, qy), w, h))
-        assertCorners(q, qx, qy)
+    @Test fun darkPurpleCoverOnWhiteTable() {
+        // 페이지가 배경보다 어두운 경우 (사용자 샘플 1: 보라 표지 + 흰 책상)
+        val q = PageFinder.find(scene(Scalar(235.0, 235.0, 235.0), Scalar(170.0, 70.0, 120.0), Scalar(250.0, 250.0, 250.0), tilted))
+        check(q, tilted)
     }
 
-    @Test fun nothingToFindInFlatImage() {
-        val flat = ByteArray(w * h) { 128.toByte() }
-        // 균일 이미지는 전체를 페이지로 보거나 null — 어느 쪽이든 충돌 없이 동작
-        PageDetector.detect(flat, w, h)
+    @Test fun flatImageDoesNotCrash() {
+        PageFinder.find(Mat(600, 400, CvType.CV_8UC3, Scalar(128.0, 128.0, 128.0)))
     }
 }

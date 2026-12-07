@@ -1,12 +1,10 @@
 package com.scanbook.process
 
 import com.scanbook.core.JpegInfoReader
-import com.scanbook.core.PageDetector
+import com.scanbook.core.PageFinder
 import org.opencv.android.OpenCVLoader
-import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.MatOfInt
-import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
 import org.opencv.core.Rect
@@ -80,94 +78,8 @@ object PageProcessor {
 
     // ---- 페이지 검출 -------------------------------------------------------------------------
 
-    /**
-     * 순서: 좌상, 우상, 우하, 좌하 (원본 이미지 좌표). 못 찾으면 null.
-     * 1순위: 밝기 분할 기반 검출(core.PageDetector) — 글자가 많은 페이지에도 강함. 2순위: 윤곽선 기반.
-     */
-    private fun findPageQuad(img: Mat): Array<Point>? {
-        val byBrightness = runCatching { findByBrightness(img) }.getOrNull()
-        return byBrightness ?: findByEdges(img)
-    }
-
-    private fun findByBrightness(img: Mat): Array<Point>? {
-        val small = Mat()
-        val gray = Mat()
-        try {
-            val scale = min(1.0, 400.0 / max(img.cols(), img.rows()))
-            Imgproc.resize(img, small, Size(), scale, scale, Imgproc.INTER_AREA)
-            Imgproc.cvtColor(small, gray, Imgproc.COLOR_BGR2GRAY)
-            val w = gray.cols()
-            val h = gray.rows()
-            val bytes = ByteArray(w * h)
-            gray.get(0, 0, bytes)
-            val q = PageDetector.detect(bytes, w, h) ?: return null
-            // 가장자리의 어두운 띠가 남지 않도록 중심 쪽으로 0.7% 안쪽으로 줄인다
-            val cx = q.x.average()
-            val cy = q.y.average()
-            val k = 0.993
-            return Array(4) { i ->
-                Point((cx + (q.x[i] - cx) * k) * img.cols(), (cy + (q.y[i] - cy) * k) * img.rows())
-            }
-        } finally {
-            small.release(); gray.release()
-        }
-    }
-
-    private fun findByEdges(img: Mat): Array<Point>? {
-        val mats = ArrayList<Mat>()
-        fun <T : Mat> T.track(): T = also { mats.add(it) }
-        try {
-            val scale = min(1.0, 640.0 / max(img.cols(), img.rows()))
-            val small = Mat().track()
-            Imgproc.resize(img, small, Size(), scale, scale, Imgproc.INTER_AREA)
-            val gray = Mat().track()
-            Imgproc.cvtColor(small, gray, Imgproc.COLOR_BGR2GRAY)
-            Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
-            val edges = Mat().track()
-            Imgproc.Canny(gray, edges, 40.0, 120.0)
-            val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0)).track()
-            Imgproc.dilate(edges, edges, kernel)
-
-            val contours = ArrayList<MatOfPoint>()
-            Imgproc.findContours(edges, contours, Mat().track(), Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE)
-
-            val total = small.cols().toDouble() * small.rows()
-            var best: Array<Point>? = null
-            var bestArea = 0.0
-            var largest: MatOfPoint? = null
-            var largestArea = 0.0
-            for (c in contours) {
-                val area = Imgproc.contourArea(c)
-                if (area > largestArea) { largestArea = area; largest = c }
-                if (area < total * 0.2 || area > total * 0.98 || area <= bestArea) continue
-                val c2f = MatOfPoint2f(*c.toArray()).track()
-                val peri = Imgproc.arcLength(c2f, true)
-                val approx = MatOfPoint2f().track()
-                Imgproc.approxPolyDP(c2f, approx, 0.02 * peri, true)
-                if (approx.total() == 4L && Imgproc.isContourConvex(MatOfPoint(*approx.toArray()))) {
-                    best = approx.toArray(); bestArea = area
-                }
-            }
-            // 깔끔한 4각형이 없으면 가장 큰 윤곽의 회전 사각형으로 대체
-            if (best == null && largest != null && largestArea >= total * 0.2) {
-                val rect = Imgproc.minAreaRect(MatOfPoint2f(*largest.toArray()).track())
-                val pts = Array(4) { Point() }
-                rect.points(pts)
-                best = pts
-            }
-            return best?.let { order(it).map { p -> Point(p.x / scale, p.y / scale) }.toTypedArray() }
-        } finally {
-            mats.forEach { it.release() }
-        }
-    }
-
-    private fun order(p: Array<Point>): Array<Point> {
-        val tl = p.minBy { it.x + it.y }
-        val br = p.maxBy { it.x + it.y }
-        val tr = p.maxBy { it.x - it.y }
-        val bl = p.minBy { it.x - it.y }
-        return arrayOf(tl, tr, br, bl)
-    }
+    /** 순서: 좌상, 우상, 우하, 좌하 (원본 이미지 좌표). 못 찾으면 null. 알고리즘은 core.PageFinder. */
+    private fun findPageQuad(img: Mat): Array<Point>? = runCatching { PageFinder.find(img) }.getOrNull()
 
     // ---- 변형 ----------------------------------------------------------------------------------
 
