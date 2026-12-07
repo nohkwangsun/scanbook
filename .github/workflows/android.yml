@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,7 +22,18 @@ jobs:
         run: ./gradlew :core:test
       - name: Build release APK
         run: ./gradlew :app:assembleRelease
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/*.apk scanbook.apk
       - uses: actions/upload-artifact@v4
         with:
           name: scanbook-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: scanbook.apk
+      # 로그인 없이 받을 수 있는 고정 링크: releases/download/latest/scanbook.apk
+      - name: Publish rolling "latest" release
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest scanbook.apk --target "$GITHUB_SHA" \
+            --title "ScanBook (latest build)" --notes "커밋 $GITHUB_SHA"

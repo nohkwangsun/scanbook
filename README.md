@@ -1,5 +1,9 @@
 # 스캔북 (ScanBook)
 
+📲 **[APK 다운로드 (최신 빌드)](https://github.com/nohkwangsun/scanbook/releases/download/latest/scanbook.apk)** — 로그인 불필요
+`https://github.com/nohkwangsun/scanbook/releases/download/latest/scanbook.apk`
+(처음 설치할 때 폰에서 '출처를 알 수 없는 앱 설치' 허용이 필요합니다. push 마다 자동으로 새 빌드로 교체됩니다.)
+
 가볍게 책을 스캔해 PDF 로 만드는 안드로이드 앱. 촬영 중에는 **사진 저장만** 하고, 무거운 처리는 따로 실행합니다.
 
 ## 3단계
