@@ -27,14 +27,15 @@ import kotlin.math.max
 @Composable
 fun Thumb(file: File, modifier: Modifier) {
     val bmp by produceState<ImageBitmap?>(null, file.path, file.lastModified()) {
-        value = withContext(Dispatchers.IO) { runCatching { decodeThumb(file, 160) }.getOrNull() }
+        value = withContext(Dispatchers.IO) { runCatching { decodeImage(file, 160) }.getOrNull() }
     }
     val b = bmp
     if (b != null) Image(b, null, modifier, contentScale = ContentScale.Crop)
     else Box(modifier.background(Color.LightGray))
 }
 
-private fun decodeThumb(f: File, target: Int): ImageBitmap? {
+/** 긴 변이 target 근처가 되도록 줄여 디코딩(inSampleSize) + EXIF 회전 반영. */
+fun decodeImage(f: File, target: Int): ImageBitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(f.path, bounds)
     var s = 1

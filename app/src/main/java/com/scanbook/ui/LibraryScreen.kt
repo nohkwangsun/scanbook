@@ -1,5 +1,6 @@
 package com.scanbook.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,7 +33,7 @@ import com.scanbook.core.BookRepo
 fun LibraryScreen(
     repo: BookRepo,
     onCapture: (String) -> Unit,
-    onFix: (String) -> Unit,
+    onOpen: (String) -> Unit,
     onExport: () -> Unit,
 ) {
     var books by remember { mutableStateOf(repo.list()) }
@@ -54,7 +55,7 @@ fun LibraryScreen(
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(books, key = { it.name }) { b ->
                 val pages = b.pages()
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth().clickable { onOpen(b.name) }) {
                     Column(Modifier.padding(12.dp)) {
                         Text(b.name, style = MaterialTheme.typography.titleMedium)
                         Text(
@@ -64,7 +65,7 @@ fun LibraryScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { onCapture(b.name) }) { Text("촬영") }
-                            OutlinedButton(onClick = { onFix(b.name) }, enabled = pages.isNotEmpty()) { Text("보정") }
+                            OutlinedButton(onClick = { onOpen(b.name) }) { Text("열기 (보기·보정·PDF)") }
                             TextButton(onClick = { deleting = b }) { Text("삭제") }
                         }
                     }

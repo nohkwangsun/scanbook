@@ -154,4 +154,19 @@ class BookRepoTest {
         assertEquals("0003.jpg", book.nextRawFile().name)
         assertNotNull(repo.open(book.name))
     }
+
+    @Test fun partialExportAndDeletePage() {
+        val book = BookRepo(File(tmpDir(), "books")).create("b")
+        repeat(5) { jpeg(book.nextRawFile(), 100, 150) }
+        val sel = book.pages().subList(1, 4)
+        val out = book.partialPdfFile(sel)
+        assertEquals("b_p0002-0004.pdf", out.name)
+        assertEquals(3, book.exportPdf(sel, out))
+        assertTrue(out.exists())
+        assertEquals(listOf("b_p0002-0004.pdf"), book.pdfFiles().map { it.name })
+
+        book.deletePage(book.pages()[0])
+        assertEquals(4, book.pageCount())
+        assertEquals("0006.jpg", book.nextRawFile().name)
+    }
 }

@@ -72,10 +72,30 @@ class Book(val dir: File) {
 
     fun delete() { dir.deleteRecursively() }
 
-    /** PDF 한 개로 변환. 페이지 수 반환. */
-    fun exportPdf(onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Int {
-        val files = pages().map { it.best }
-        JpegPdfWriter.write(files, pdfFile, onProgress)
+    /** 선택한 페이지(기본: 전체)를 PDF 한 개로 변환. 보정본이 있으면 보정본 사용. 페이지 수 반환. */
+    fun exportPdf(
+        selection: List<Page> = pages(),
+        out: File = pdfFile,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Int {
+        val files = selection.sortedBy { it.name }.map { it.best }
+        JpegPdfWriter.write(files, out, onProgress)
         return files.size
+    }
+
+    /** 일부 페이지만 내보낼 때의 PDF 파일 (예: 책_p0003-0010.pdf). */
+    fun partialPdfFile(selection: List<Page>): File {
+        val names = selection.map { it.raw.nameWithoutExtension }.sorted()
+        return File(dir, "${name}_p${names.first()}-${names.last()}.pdf")
+    }
+
+    /** 책 디렉토리의 모든 PDF (전체본 + 부분본). */
+    fun pdfFiles(): List<File> =
+        dir.listFiles { f -> f.isFile && f.extension.equals("pdf", true) }.orEmpty().sortedBy { it.name }
+
+    /** 페이지 한 장(원본+보정본) 삭제. */
+    fun deletePage(page: Page) {
+        page.fixed?.delete()
+        page.raw.delete()
     }
 }

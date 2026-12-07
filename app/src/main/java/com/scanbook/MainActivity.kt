@@ -16,14 +16,14 @@ import androidx.compose.ui.Modifier
 import com.scanbook.core.BookRepo
 import com.scanbook.ui.CaptureScreen
 import com.scanbook.ui.ExportScreen
-import com.scanbook.ui.FixScreen
+import com.scanbook.ui.BookScreen
 import com.scanbook.ui.LibraryScreen
 import java.io.File
 
 sealed interface Screen {
     data object Library : Screen
     data class Capture(val book: String) : Screen
-    data class Fix(val book: String) : Screen
+    data class Book(val book: String) : Screen
     data object Export : Screen
 }
 
@@ -43,19 +43,23 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App(repo: BookRepo) {
     var screen by remember { mutableStateOf<Screen>(Screen.Library) }
-    BackHandler(enabled = screen != Screen.Library) { screen = Screen.Library }
+    BackHandler(enabled = screen != Screen.Library) {
+        val cur = screen
+        screen = if (cur is Screen.Capture) Screen.Book(cur.book) else Screen.Library
+    }
 
     when (val s = screen) {
         Screen.Library -> LibraryScreen(
             repo,
             onCapture = { screen = Screen.Capture(it) },
-            onFix = { screen = Screen.Fix(it) },
+            onOpen = { screen = Screen.Book(it) },
             onExport = { screen = Screen.Export },
         )
-        is Screen.Capture -> repo.open(s.book)?.let { CaptureScreen(it) { screen = Screen.Library } }
+        is Screen.Capture -> repo.open(s.book)?.let { CaptureScreen(it) { screen = Screen.Book(s.book) } }
             ?: run { screen = Screen.Library }
-        is Screen.Fix -> repo.open(s.book)?.let { FixScreen(it) { screen = Screen.Library } }
-            ?: run { screen = Screen.Library }
+        is Screen.Book -> repo.open(s.book)?.let {
+            BookScreen(it, onCapture = { screen = Screen.Capture(s.book) }, onBack = { screen = Screen.Library })
+        } ?: run { screen = Screen.Library }
         Screen.Export -> ExportScreen(repo) { screen = Screen.Library }
     }
 }
